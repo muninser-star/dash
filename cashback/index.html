@@ -62,7 +62,7 @@ details.more[open]>summary::after{content:' ▴'}
 </style></head>
 <body>
 <header class="app-header"><a class="back" href="../">← Семья</a><span class="app-title">Кэшбэк</span><span class="t-text-s t-muted" id="hSub"></span></header>
-<nav aria-label="Кэшбэк на ноябрь" style="max-width:1160px;margin:16px auto;padding:16px 24px;border:1px solid #bdd0fc;border-radius:16px;background:#eaf1ff;color:#17243c"><a href="november-2026/" style="color:#2563eb;font:600 16px/24px system-ui">Ноябрь 2026 → Какими картами платить</a><div style="font:400 13px/20px system-ui;margin-top:4px">Основная карта, лучшие категории и условия по присланным предложениям</div></nav><main id="main"><div class="card wide">Загружаю…</div></main>
+<nav aria-label="Кэшбэк на текущий месяц" style="max-width:1160px;margin:16px auto;padding:16px 24px;border:1px solid #bdd0fc;border-radius:16px;background:#eaf1ff;color:#17243c"><a id="monthBanner" href="#recommendations" style="color:#2563eb;font:600 16px/24px system-ui">Актуальный месяц → Какими картами платить</a><div id="defaultBanner" style="font:400 13px/20px system-ui;margin-top:4px">Основная карта, лучшие категории и условия по присланным предложениям</div></nav><main id="main"><div class="card wide">Загружаю…</div></main>
 <script>
 const SB_URL = "https://cuhplpukqhdfutcymtmv.supabase.co", SB_KEY = "sb_publishable_ILfqT6mCyHBOu6BVVRxHKQ_0bPQtNi3";
 const $ = (id) => document.getElementById(id);
@@ -103,12 +103,13 @@ function calc() {
     if (rx) return pm.length ? d.tx.filter((t) => pm.includes(t.date.slice(0, 7)) && t.payee && rx.test(t.payee)).reduce((a, t) => a + +t.amount, 0) / pm.length : null;
     return spend[name] != null ? spend[name] : null;
   };
-  const partners = [...new Set(rules.filter((r) => r.kind === "partner").map((r) => r.category))];
+  const conditional = (r) => r.kind === "partner" && /условия (акции уточнить|и лимит не проверены)|условия и лимит не проверены|Временная акция/i.test(r.note || "");
+  const partners = [...new Set(rules.filter((r) => r.kind === "partner" && !conditional(r)).map((r) => r.category))];
   const partnerInSuper = partners.filter((n) => PARTNER_RX[n]).reduce((a, n) => a + (partnerSpend(n) || 0), 0);
   const cats = [...new Set([...Object.keys(spend).filter((k) => !SKIP_CATS.has(k)), ...rules.filter((r) => r.kind !== "partner").map((r) => r.category)])];
   const mk = (cat, sum, partner) => {
     const per = cards.map((c) => {
-      const r = rules.find((x) => x.card_id === c.id && x.category === cat && (partner ? x.kind === "partner" : x.kind !== "partner"));
+      const r = rules.find((x) => x.card_id === c.id && x.category === cat && !conditional(x) && (partner ? x.kind === "partner" : x.kind !== "partner"));
       return { c, pct: r ? +r.pct : +c.base_pct, boosted: !!r };
     });
     const best = per.reduce((a, b) => (b.pct > a.pct ? b : a));
@@ -117,7 +118,7 @@ function calc() {
   const rows = cats.map((cat) => mk(cat, cat === "Супермаркеты" ? Math.max((spend[cat] || 0) - partnerInSuper, 0) : spend[cat] || 0, false))
     .concat(partners.map((n) => mk(n, partnerSpend(n), true)))
     .sort((a, b) => b.gain - a.gain || (b.sum || 0) - (a.sum || 0));
-  return { months, full, rows, partners, rules, spend };
+  return { months, full, rows, partners, rules, spend, conditional };
 }
 
 const CARD_COLORS = { "t-den": "#f5b800", "t-ann": "#d99a00", "ya-den": "#7b61ff", "ya-ann": "#c04bd9", "alfa": "#e5322d" };
@@ -128,11 +129,11 @@ function cardsBlock(c) {
   return S.d.cards.map((x) => {
     const rs = c.rules.filter((r) => r.card_id === x.id).sort((a, b) => b.pct - a.pct);
     const col = CARD_COLORS[x.id] || "var(--accent)";
-    const exp = (r) => (sumOf[(r.kind === "partner" ? "p:" : "c:") + r.category] || 0) * r.pct / 100;
+    const exp = (r) => c.conditional(r) ? 0 : (sumOf[(r.kind === "partner" ? "p:" : "c:") + r.category] || 0) * r.pct / 100;
     const total = rs.reduce((a, r) => a + exp(r), 0);
     return `<div class="cc" style="border-top:4px solid ${col}"><div class="cc__h"><b>${esc(x.title)}</b>${total ? `<span class="t-text-s t-muted">≈ ${rub(total)}/мес</span>` : ""}</div>
       <div class="cc__r hd"><span>Категория</span><span>Кэшбэк</span><span>Ожидаемо/мес</span></div>
-      ${rs.length ? rs.map((r) => { const e = exp(r); return `<div class="cc__r"><span class="cat">${ic(r.category)}${esc(r.category)}${r.kind === "partner" ? ' <small>партнёр</small>' : ""}</span><span class="pct">${r.pct}%</span><span class="ex">${e ? rub(e) : "—"}</span></div>`; }).join("") : `<div class="t-text-s t-muted" style="margin:8px 0">Повышенных категорий в этом месяце нет или скриншот ещё не прислан</div>`}
+      ${rs.length ? rs.map((r) => { const e = exp(r); return `<div class="cc__r"><span class="cat">${ic(r.category)}${esc(r.category)}${r.kind === "partner" ? ' <small>партнёр</small>' : ""}${r.note ? `<br><small class="t-muted">${esc(r.note)}</small>` : ""}</span><span class="pct">${r.pct}%</span><span class="ex">${e ? rub(e) : "—"}</span></div>`; }).join("") : `<div class="t-text-s t-muted" style="margin:8px 0">Повышенных категорий в этом месяце нет или скриншот ещё не прислан</div>`}
       <div class="cc__r base"><span class="cat">${ic("")}всё остальное</span><span class="pct low">${x.base_pct}%</span><span class="ex"></span></div>
       ${x.limit_note ? `<div class="t-text-s t-muted" style="margin-top:6px">Лимит: ${esc(x.limit_note)}</div>` : ""}</div>`;
   }).join("");
@@ -147,6 +148,9 @@ function tiles(c) {
 }
 function render() {
   const d = S.d, c = calc();
+  const defaultCard = d.cards.slice().sort((a,b) => +b.base_pct - +a.base_pct || a.sort - b.sort)[0];
+  $("monthBanner").textContent = monthName(S.month) + " → Какими картами платить";
+  $("defaultBanner").textContent = `По умолчанию: ${defaultCard.title} · ${defaultCard.base_pct}%. Остальные покупки — по таблице ниже. Акции с непроверенными условиями не входят в расчёт.`;
   const monthsWithRules = [...new Set(d.rules.map((r) => r.month))].sort().reverse();
   const total = c.rows.reduce((a, r) => a + r.gain, 0), spendSum = c.rows.reduce((a, r) => a + (r.sum || 0), 0);
   const cmax = Math.max(...c.rows.map((r) => r.sum || 0), 1);
@@ -157,7 +161,7 @@ function render() {
     <td class="n"><b>${rub(r.gain)}</b></td></tr>`).join("");
   $("main").innerHTML = `
   <section class="card wide"><h2>Что даёт каждая карта <span class="t-muted t-text-s" style="font-weight:400">${monthName(S.month)}</span><span class="sel"><label class="t-text-s t-muted" for="mSel">Месяц</label><select class="select" id="mSel">${monthsWithRules.map((m) => `<option value="${m}" ${m === S.month ? "selected" : ""}>${monthName(m)}</option>`).join("")}</select></span></h2><div class="cardgrid">${cardsBlock(c)}</div></section>
-  <section class="card wide"><h2>Чем платить сейчас — ${monthName(S.month)} </h2>
+  <section class="card wide" id="recommendations"><h2>Чем платить сейчас — ${monthName(S.month)} </h2>
     <div class="list">${tiles(c)}</div>
     <details class="more" style="margin-top:var(--sp-4)"><summary>Таблица по всем картам и сколько это даёт в месяц</summary>
     <div class="kpis" style="margin-top:var(--sp-3)"><div class="kpi"><div class="kpi__lab">кэшбэк в месяц при лучших картах</div><div class="kpi__val">${rub(total)}</div></div>
