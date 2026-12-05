@@ -21,6 +21,7 @@ test('a failed photo requires an explicit retry and a completed retry is cached'
       return Response.json(reservation);
     }
     if (url.startsWith('https://polza.ai/')) {
+      assert.equal(JSON.parse(init.body).model, 'openai/gpt-4o-mini');
       providerCalls++;
       if (providerCalls === 1) throw new DOMException('Timed out', 'TimeoutError');
       return Response.json({choices: [{message: {content: '{"items":[{"name":"Молоко","price":80}]}'}}]});
