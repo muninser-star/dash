@@ -8,6 +8,10 @@
 @media(max-width:680px){.categorygroup>summary .productthumb{width:40px;height:40px}.categorygroup>summary{gap:10px;min-height:64px}.product>summary .productthumb{width:44px;height:44px}.product>summary{gap:10px}.producttitle{flex-basis:calc(100% - 54px)}.pricehint{margin-left:54px}.shoppingidentity{gap:8px;flex-wrap:wrap}.shoppingidentity>.productthumb{width:44px;height:44px}.shoppingidentity>div{flex-basis:100%}.shoppingidentity b{font-size:14px}.shoppingidentity small{font-size:12px}.uncompared .tableproduct{display:flex}.uncompared .tableproduct>.productthumb{flex:none}}
 
 /* Shopping workspace */
+/* A recognized label must keep editable fields inside the mobile draft. */
+.draft .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.draft label, .draft input, .draft select { min-width: 0; }
+@media (max-width: 390px) { .draft .fields { grid-template-columns: minmax(0, 1fr); } }
 :root { --muted: #52627a; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #7da4f3; outline-offset: 2px; }
 .store-management { margin: 12px 0; }
