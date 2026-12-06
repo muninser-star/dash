@@ -59,3 +59,41 @@ test('a failed photo requires an explicit retry and a completed retry is cached'
   assert.deepEqual(await (await analyze()).json(), cached);
   assert.equal(providerCalls, 2);
 });
+
+test('ordinary price is retained in the draft while uncertain promotional prices stay empty', async () => {
+  const {normalizeVisionItems} = await import('../supabase/functions/groceries/index.ts');
+  const ordinary = normalizeVisionItems([{name:'Молоко 3.2%',price:null,regularPrice:99.9,quantity:.9,unit:'л',conditions:'Без карты. Обычная цена.'}])[0];
+  assert.equal(ordinary.price,99.9);
+  assert.equal(ordinary.regularPrice,99.9);
+  assert.equal(ordinary.quantity,.9);
+  assert.equal(normalizeVisionItems([{name:'Творог',price:null,regularPrice:100,conditions:'По карте от 2 штук'}])[0].price,null);
+  assert.equal(normalizeVisionItems([{name:'Творог',price:null,regularPrice:100,conditionsUnclear:true}])[0].price,null);
+  assert.equal(normalizeVisionItems([{name:'Творог',price:80,regularPrice:100,conditions:'По карте'}])[0].price,80);
+  assert.equal(normalizeVisionItems([{name:'Творог',price:null,regularPrice:null}])[0].price,null);
+});
+
+test('provider failures have actionable, distinct messages without provider payloads', async () => {
+  const {providerFailureMessage} = await import('../supabase/functions/groceries/index.ts');
+  assert.match(providerFailureMessage(401),/ключ/iu);
+  assert.match(providerFailureMessage(402),/баланс/iu);
+  assert.match(providerFailureMessage(429),/занят|позже/iu);
+  assert.match(providerFailureMessage(503),/недоступ|позже/iu);
+});
+
+test('a provider balance failure returns an actionable error and explicit retry without a draft', async t => {
+  const {handler} = await import('../supabase/functions/groceries/index.ts');
+  t.mock.method(console,'warn',()=>{});
+  let markedFailed=false;
+  t.mock.method(globalThis,'fetch',async (url,init)=>{
+    if(url.endsWith('/dash'))return Response.json({status:'ok'});
+    if(url.endsWith('/reserve_grocery_vision_attempt'))return Response.json({reserved:true,request_id:'c'.repeat(64)});
+    if(url.startsWith('https://polza.ai/'))return Response.json({error:{message:'untrusted provider details'}},{status:402});
+    if(url.includes('/grocery_vision_requests?')){markedFailed=JSON.parse(init.body).status==='failed';return Response.json([]);}
+    assert.fail('Unexpected request: '+url);
+  });
+  const result=await handler(new Request('https://db.example/groceries',{method:'POST',headers:{'x-mk-key':'test'},body:JSON.stringify({action:'analyze',store:'Дикси',observedOn:'2026-12-06',requestId:'d'.repeat(64),image:'data:image/jpeg;base64,AAAA'})}));
+  const body=await result.json();
+  assert.equal(result.status,502);assert.equal(markedFailed,true);
+  assert.match(body.message,/баланс/iu);assert.equal(body.retry,'c'.repeat(64));
+  assert.equal(body.items,undefined);assert.doesNotMatch(body.message,/untrusted/);
+});
