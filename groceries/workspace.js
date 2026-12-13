@@ -16,7 +16,17 @@ function storeOptions(selected, useId, empty) {
   names.map(([value, label]) => '<option value="' + esc(value) + '"' + (value === selected ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
 }
 
+const familyMenuShopping = 'https://www.opalinskiy.ru/menu/#shop';
+const familyMenuForStore = id => familyMenuShopping + (id ? '?store=' + encodeURIComponent(id) : '');
+const menuShopStore = $('menuShopStore');
+const menuShopLink = $('menuShopLink');
+menuShopStore?.addEventListener('change', () => { if (menuShopLink) menuShopLink.href = familyMenuForStore(menuShopStore.value); });
+
 function refreshStoreOptions() {
+ if (menuShopStore && menuShopLink) {
+  menuShopStore.innerHTML = storeOptions(menuShopStore.value, true, 'Все магазины');
+  menuShopLink.href = familyMenuForStore(menuShopStore.value);
+ }
  for (const [id, empty] of [['uploadStore', ''], ['storeView', 'Все магазины']]) {
   const input = $(id);
   input.innerHTML = storeOptions(input.value, false, empty);
@@ -114,7 +124,8 @@ function renderPurchases(groups) {
  }
  const markup = [...shops].map(([storeId, items]) => {
   const shop = workspaceState.stores.find(store => store.id === storeId);
-  return '<section class="workspace-group"><h3>' + esc(shop?.name || 'Пока без магазина') + '</h3>' +
+  return '<section class="workspace-group"><div class="sectionhead"><h3>' + esc(shop?.name || 'Пока без магазина') + '</h3>' +
+   (shop ? '<a href="' + esc(familyMenuForStore(shop.id)) + '">Из меню в этот магазин</a>' : '') + '</div>' +
    (shop ? shopTotals(items, prices) : '') + '<ul class="workspace-entries">' +
    items.map(entry => purchaseHTML(entry, prices.get(entry.id))).join('') + '</ul></section>';
  }).join('');
