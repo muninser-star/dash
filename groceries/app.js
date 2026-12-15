@@ -55,13 +55,28 @@ function recommendationHTML(item,historical){
  const dates=compared.map(x=>x.observedOn).sort(),dateRange=dates[0]===dates.at(-1)?dates[0]:dates[0]+' — '+dates.at(-1);
  return '<li class="shoppingitem"><div class="shoppingname"><div class="shoppingidentity">'+thumb(g)+'<div><b>'+esc(g.title)+'</b><small>'+esc(g.category)+(tied?' · одинаковая лучшая цена':'')+'</small><button class="quiet comparelink" data-open-product="'+esc(g.key)+'">Сравнить магазины</button></div></div></div><div class="shoppingprice">'+cashbackLines(o,g)+ '<span>'+esc(packLabel(o))+' · '+money(C.unitPrice(o))+'/'+esc(g.unit)+'</span><small>'+esc(o.observedOn.split('-').reverse().join('.'))+(historical?' · '+statusLabel(o):' · свежая цена')+'</small>'+(difference>0?'<span class="saving">'+(historical?'Было дешевле':'Дешевле')+' на '+money(difference)+'/'+esc(g.unit)+'<small>чем следующая цена в сравнении</small></span>':'')+'</div><div class="shoppingevidence">'+compared.map(x=>'<div class="comparison-offer"><b>'+esc(x.store)+'</b>'+cashbackLines(x,g,C.unitPrice(x),'/'+g.unit)+'</div>').join('')+'<br>Даты сравнения: '+esc(dateRange)+(o.conditions?'<br>Условия: '+esc(o.conditions):'')+'</div></li>';
 }
+function storePricesHTML(gs,store){
+ const priced=gs.filter(g=>Number(g.byStore[store]?.price)>0);
+ const items=priced.map(g=>{
+  const observation=g.byStore[store];
+  const conditions=observation.conditions?'<small>'+esc(observation.conditions)+'</small>':'';
+  const regular=observation.conditions&&Number(observation.regularPrice)>0?
+   '<small>Без акции '+money(observation.regularPrice)+'</small>':'';
+  return '<li class="shoppingitem"><div class="shoppingname"><div class="shoppingidentity">'+thumb(g)+
+   '<div><b>'+esc(g.title)+'</b><small>'+esc(g.category)+'</small></div></div></div>'+
+   '<div class="shoppingprice">'+offerHTML(observation,g)+conditions+regular+'</div>'+
+   '<div class="shoppingevidence"><button class="quiet comparelink" data-open-product="'+esc(g.key)+'">История цен</button></div></li>';
+ }).join('');
+ const heading='<div class="storeheading"><h2>Цены в магазине «'+esc(store)+'»</h2><span>'+priced.length+' '+plural(priced.length,['товар','товара','товаров'])+'</span></div>';
+ return '<section class="storesection">'+heading+(items?'<ul class="shoppinglist">'+items+'</ul>':'<p class="storeempty">По выбранным фильтрам ценников нет.</p>')+'</section>';
+}
 function shoppingHTML(gs,store,archive){
  const names=storeNames(),plan=C.shoppingPlan(gs,{archive,stores:names}),stores=store?[store]:names;
  const total=stores.reduce((n,s)=>n+plan.stores[s].fresh.length+plan.stores[s].history.length,0);
  const intro='<div class="shoppingintro"><h2>Сравнение магазинов</h2><p class="muted">В каждом магазине — товары с минимальной ценой за кг, литр или штуку. Сравниваем один и тот же продукт; при равной цене показываем его в обоих магазинах.</p></div>';
  const sections=stores.map(s=>{const {fresh,history}=plan.stores[s],count=fresh.length+history.length;return '<section class="storesection"><div class="storeheading"><h3>'+esc(s)+'</h3><span>'+count+' '+plural(count,['товар','товара','товаров'])+'</span></div>'+(fresh.length?'<h4 class="recommendationlabel">По свежим ценам</h4><ul class="shoppinglist">'+fresh.map(i=>recommendationHTML(i,false)).join('')+'</ul>':'<p class="storeempty">Пока нет подтверждённой лучшей цены за последние 14 дней.</p>')+(history.length?'<details class="historical" open><summary>По истории цен · '+history.length+'</summary><p class="muted">Это ориентир по прошлым покупкам. Перед походом проверьте текущую цену.</p><ul class="shoppinglist">'+history.map(i=>recommendationHTML(i,true)).join('')+'</ul></details>':'')+'</section>';}).join('');
- const pending=plan.uncompared.filter(g=>!store||g.byStore[store]);
- return intro+(!total?'<div class="notice">'+(archive?'Для этого набора товаров пока недостаточно сопоставимых цен.':'Нет свежих сравнений. Включите «Показывать старые цены» для ориентиров по истории.')+'</div>':'')+sections+(pending.length?'<details class="panel uncompared"><summary>Сравнить пока нельзя · '+pending.length+'</summary><p class="muted">Нужны цены одного товара хотя бы в двух магазинах, с известной датой и понятными условиями.</p><ul>'+pending.map(g=>'<li><span class="tableproduct">'+thumb(g)+'<span>'+esc(g.title)+'</span></span><button class="quiet comparelink" data-open-product="'+esc(g.key)+'">Посмотреть цены</button></li>').join('')+'</ul></details>':'');
+ const pending=store?[]:plan.uncompared;
+ return (store?storePricesHTML(gs,store):'')+intro+(!total?'<div class="notice">'+(archive?'Для этого набора товаров пока недостаточно сопоставимых цен.':'Нет свежих сравнений. Включите «Показывать старые цены» для ориентиров по истории.')+'</div>':'')+sections+(pending.length?'<details class="panel uncompared"><summary>Сравнить пока нельзя · '+pending.length+'</summary><p class="muted">Нужны цены одного товара хотя бы в двух магазинах, с известной датой и понятными условиями.</p><ul>'+pending.map(g=>'<li><span class="tableproduct">'+thumb(g)+'<span>'+esc(g.title)+'</span></span><button class="quiet comparelink" data-open-product="'+esc(g.key)+'">Посмотреть цены</button></li>').join('')+'</ul></details>':'');
 }
 function plural(n,forms){return forms[n%10===1&&n%100!==11?0:n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?1:2];}
 function catalogAddButton(g){
@@ -75,7 +90,7 @@ function render(){const all=rows().filter(o=>!o.deleted),allGroups=C.groups(all)
  if(!renderSection(allGroups))return;
  const selected=$('category').value;$('category').innerHTML='<option value="">Все категории</option>'+cats.map(c=>'<option '+(selected===c?'selected':'')+'>'+esc(c)+'</option>').join('');
  const search=C.norm($('search').value),category=$('category').value,store=$('storeView').value,archive=$('archive').checked;
- const gs=allGroups.filter(g=>(!category||shoppingCategory(g)===category)&&(!search||C.norm(shoppingCategory(g)+' '+g.title+' '+g.all.map(o=>o.name+' '+o.productKey).join(' ')).includes(search))&&(!store||g.byStore[store])&&(archive||Object.values(g.byStore).some(o=>o&&C.state(o)==='fresh')));
+ const gs=allGroups.filter(g=>(!category||shoppingCategory(g)===category)&&(!search||C.norm(shoppingCategory(g)+' '+g.title+' '+g.all.map(o=>o.name+' '+o.productKey).join(' ')).includes(search))&&(!store||g.byStore[store])&&(archive||(store?C.state(g.byStore[store])==='fresh':Object.values(g.byStore).some(o=>o&&C.state(o)==='fresh'))));
  const buckets=new Map();for(const g of gs){const cat=shoppingCategory(g);if(!buckets.has(cat))buckets.set(cat,[]);buckets.get(cat).push(g);}
  $('stats').textContent=buckets.size+' '+plural(buckets.size,['категория','категории','категорий'])+' · '+gs.length+' '+plural(gs.length,['товар','товара','товаров']);
  const shopping=S.section==='stores';
