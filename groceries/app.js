@@ -88,6 +88,7 @@ function productHTML(g){
 }
 function render(){const all=rows().filter(o=>!o.deleted),comparisonGroups=C.groups(all);
  const shopping=S.section==='stores',catalog=C.catalogGroups(comparisonGroups);
+ if(S.openProduct)S.openProduct=catalog.find(g=>g.variants?.includes(S.openProduct))?.key||S.openProduct;
  const allGroups=shopping||S.manage?comparisonGroups:catalog,cats=[...new Set(allGroups.map(shoppingCategory))].sort(C.compareCategories);
  if(!renderSection(catalog))return;
  const selected=$('category').value;$('category').innerHTML='<option value="">Все категории</option>'+cats.map(c=>'<option '+(selected===c?'selected':'')+'>'+esc(c)+'</option>').join('');
@@ -97,7 +98,7 @@ function render(){const all=rows().filter(o=>!o.deleted),comparisonGroups=C.grou
  $('stats').textContent=buckets.size+' '+plural(buckets.size,['категория','категории','категорий'])+' · '+gs.length+' '+plural(gs.length,['товар','товара','товаров']);
  $('mergeBar').hidden=!S.manage;$('mergeSelected').disabled=S.selected.size<2;$('mergeSelected').textContent='Объединить ('+S.selected.size+')';$('undoMerge').hidden=!S.mergeUndo;
  $('results').innerHTML=shopping?shoppingHTML(gs,store,archive):gs.length?[...buckets].sort(([a],[b])=>C.compareCategories(a,b)).map(([cat,items])=>'<details class="categorygroup" '+(search||category||S.manage||items.some(g=>g.key===S.openProduct)?'open':'')+'><summary>'+thumb({title:cat,category:cat},true)+'<b>'+esc(cat)+'</b><small>'+items.length+' '+plural(items.length,['товар','товара','товаров'])+'</small><span class="chevron" aria-hidden="true">⌄</span></summary><div class="categoryitems">'+(S.view==='table'?'<div class="tablewrap"><table><thead><tr><th>Товар</th>'+storeNames().map(s=>'<th>'+esc(s)+'</th>').join('')+'</tr></thead><tbody>'+items.map(g=>'<tr><td><div class="tableproduct">'+thumb(g)+'<span>'+esc(g.title)+'</span></div><button data-new-price="'+esc(g.key)+'">Задать цену</button>'+catalogAddButton(g)+'</td>'+storeNames().map(s=>'<td>'+offerHTML(g.byStore[s],g)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':items.map(productHTML).join(''))+'</div></details>').join(''):'<div class="panel empty">Товары не найдены. Измените поиск или выбранные фильтры.</div>';
- if(!shopping&&S.openProduct){const key=catalog.find(g=>g.variants?.includes(S.openProduct))?.key||S.openProduct;const target=[...document.querySelectorAll('[data-product]')].find(el=>el.dataset.product===key);if(target){target.open=true;target.scrollIntoView({block:'nearest'});}S.openProduct='';}
+ if(!shopping&&S.openProduct){const target=[...document.querySelectorAll('[data-product]')].find(el=>el.dataset.product===S.openProduct);if(target){target.open=true;target.scrollIntoView({block:'nearest'});}S.openProduct='';}
  $('productKeys').innerHTML=[...new Set(all.map(o=>o.productKey))].map(k=>'<option value="'+esc(k)+'">').join('');
 }
 function newDraft(item={}){return {id:uid(),name:'',category:'Молочные продукты',store:$('uploadStore').value,price:'',quantity:'',unit:'кг',productKey:'',observedOn:$('uploadDate').value,validUntil:'',conditions:'',...item};}
