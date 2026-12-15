@@ -70,15 +70,37 @@ function category(o){
  return aliases.find(([re])=>re.test(raw))?.[1]||'Прочее';
 }
 function cheapest(offers){if(offers.length<2)return [];const min=Math.min(...offers.map(unitPrice));return offers.filter(o=>Math.abs(unitPrice(o)-min)<0.005);}
+const newerObservation=(a,b)=>(b.observedOn||'').localeCompare(a.observedOn||'')||(b.createdAt||'').localeCompare(a.createdAt||'');
 function groups(rows,opts={}){
  const map=new Map();for(const o of rows){if(o.deleted)continue;const k=productIdentity(o);if(!map.has(k))map.set(k,{key:k,title:confirmedProductTitle(o)||o.productKey.replace(/ · (кг|л|шт)$/,''),category:category(o),unit:o.unit,all:[],byStore:Object.create(null)});map.get(k).all.push(o);}
- return [...map.values()].map(g=>{for(const store of new Set([...STORES,...g.all.map(o=>o.store)])){const arr=g.all.filter(o=>o.store===store).sort((a,b)=>(b.observedOn||'').localeCompare(a.observedOn||'')||(b.createdAt||'').localeCompare(a.createdAt||''));g.byStore[store]=arr[0]||null;}
+ return [...map.values()].map(g=>{for(const store of new Set([...STORES,...g.all.map(o=>o.store)])){const arr=g.all.filter(o=>o.store===store).sort(newerObservation);g.byStore[store]=arr[0]||null;}
  const eligible=Object.values(g.byStore).filter(o=>o&&unitPrice(o)!==null&&state(o,opts.today)==='fresh'&&!o.conditionsUnclear);
  const historical=Object.values(g.byStore).filter(o=>o&&unitPrice(o)!==null&&['fresh','stale'].includes(state(o,opts.today))&&!o.conditionsUnclear);
  g.archiveWinners=cheapest(historical);g.archiveBest=g.archiveWinners[0]||null;
  g.winners=cheapest(eligible);const comparable=eligible.length>=2;g.best=g.winners[0]||null;
  g.delta=comparable?Math.max(...eligible.map(unitPrice))-Math.min(...eligible.map(unitPrice)):null;
  return g;}).sort((a,b)=>a.title.localeCompare(b.title,'ru'));
+}
+function catalogGroups(comparisonGroups){
+ const milkTitle='Молоко Село Зелёное 3,2%';
+ const sourceKeys=new Set([
+  norm(milkTitle+' · л'),
+  norm('Молоко «Село Зелёное» пастеризованное 3,2%, 2000 г · кг')
+ ]);
+ const variants=comparisonGroups.filter(g=>g.all.some(o=>sourceKeys.has(norm(o.productKey))));
+ if(variants.length<2)return comparisonGroups;
+ const main=variants.find(g=>g.unit==='л')||variants[0];
+ const byStore=Object.create(null);
+ for(const variant of variants){
+  for(const [store,observation] of Object.entries(variant.byStore)){
+   const current=byStore[store];
+   if(!current||observation&&newerObservation(observation,current)<0)byStore[store]=observation;
+  }
+ }
+ // The card shares history across units. Price comparisons still use the original groups.
+ const card={...main,title:milkTitle,variants:variants.map(g=>g.key),all:variants.flatMap(g=>g.all).sort(newerObservation),
+  byStore,winners:[],best:null,archiveWinners:[],archiveBest:null,delta:null};
+ return [...comparisonGroups.filter(g=>!variants.includes(g)),card].sort((a,b)=>a.title.localeCompare(b.title,'ru'));
 }
 function shoppingPlan(gs,opts={}){
  const names=new Set([...STORES,...(opts.stores||[]),...gs.flatMap(g=>Object.keys(g.byStore))]);
@@ -115,5 +137,5 @@ function purchasePrice(observation,today=day()){
 
 function isWeighed(o){return /на вес|подл[.] вес|весов|(?:^|[^\p{L}])вес(?:$|[^\p{L}])/iu.test(o.name||'');}
 
-const api={cashbackFor,purchasePrice,isWeighed,STORES,CATEGORIES,compareCategories,norm,day,unitPrice,state,validate,productName,productIdentity,category,groups,shoppingPlan,merge};if(typeof module==='object'&&module.exports)module.exports=api;else root.GroceryCore=api;
+const api={cashbackFor,purchasePrice,isWeighed,STORES,CATEGORIES,compareCategories,norm,day,unitPrice,state,validate,productName,productIdentity,category,groups,catalogGroups,shoppingPlan,merge};if(typeof module==='object'&&module.exports)module.exports=api;else root.GroceryCore=api;
 })(typeof window==='undefined'?globalThis:window);
