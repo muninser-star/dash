@@ -51,11 +51,11 @@ type Entry = {
  note: string; completed: boolean; deleted: boolean; revision: string;
 };
 
-async function familyAccess(key: string) {
- if (key === Deno.env.get('FAMILY_BOT_SOURCE_KEY')) return false;
+async function familyOwner(key: string) {
+ if (key === Deno.env.get('FAMILY_BOT_SOURCE_KEY')) return null;
  const hash = await digest(key);
  const rows = await db('access_codes?select=owner&code_hash=eq.' + hash + '&revoked_at=is.null&owner=in.(denis,anya)&limit=1');
- return rows.length === 1;
+ return rows[0]?.owner ?? null;
 }
 
 async function familyStores(): Promise<Stores> {
@@ -161,7 +161,7 @@ async function reviseEntry(body: any) {
 
 async function availableStoreNames(key: string, values: unknown[]) {
  if (values.every(value => STORES.includes(value as string))) return STORES;
- if (!(await familyAccess(key))) return STORES;
+ if (!(await familyOwner(key))) return STORES;
  return [...new Set([...STORES, ...(await familyStores()).map(store => store.name)])];
 }
 
@@ -177,13 +177,24 @@ export async function handler(req:Request){
   const b=await boundedJSON(req);
   if (!b || typeof b.action !== 'string') return fail('Неизвестное действие.');
   if (WORKSPACE_ACTIONS.has(b.action)) {
-   if (!(await familyAccess(key))) return fail('Список покупок доступен по семейному коду.', 403);
+   if (!(await familyOwner(key))) return fail('Список покупок доступен по семейному коду.', 403);
    if (b.action === 'workspace') return await workspace();
    if (b.action === 'add_store') return await addStore(b.name);
    return await reviseEntry(b);
   }
   const account=await digest('grocery-v1:'+key);
   if(b.action==='list'){
+   const owner = await familyOwner(key);
+   if (owner === 'denis') {
+    const observations = [];
+    for (let offset = 0; ; offset += 500) {
+     const page = await db('rpc/grocery_owner_price_page', {method:'POST',
+      body:JSON.stringify({p_owner:owner,p_account:account,p_offset:offset})});
+     observations.push(...page);
+     if (page.length < 500) break;
+    }
+    return response({status:'ok',vision:!!POLZA,observations});
+   }
    const observations=[];for(let offset=0;offset<5000;offset+=1000){const part=await db('grocery_observations?account_hash=eq.'+account+'&select=payload&order=id&offset='+offset+'&limit=1000');observations.push(...part.map((r:any)=>r.payload));if(part.length<1000)break;}
    return response({status:'ok',vision:!!POLZA,observations});
   }

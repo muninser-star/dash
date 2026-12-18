@@ -46,6 +46,25 @@ function persist(){try{localStorage.setItem(localKey,JSON.stringify({schema:1,ob
 function connection(msg,warning=false){$('connection').textContent=msg;$('connection').className='notice'+(warning?' warning':'');$('storageNote').textContent=S.cloud?'Цены синхронизируются с вашим дашбордом. Резервная копия остаётся в браузере.':'Цены пока сохраняются только в этом браузере. Экспортируйте JSON перед сменой устройства.';}
 async function api(action,payload={}){const key=localStorage.getItem('dash_key');if(!key)throw Error('Откройте главную дашборда по своей ссылке с кодом доступа.');const response=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',apikey:PUBLIC_KEY,'x-mk-key':key},body:JSON.stringify({action,...payload}),signal:AbortSignal.timeout(action==='analyze'?140000:65000)});let data;try{data=await response.json();}catch{throw Error('Обработчик не отвечает в ожидаемом формате.');}if(!response.ok||data.status!=='ok')throw Object.assign(Error(data.message||'Сервер недоступен. Повторите действие.'),{status:response.status,retry:data.retry});return data;}
 async function sync(){if(S.busy)return;try{const d=await api('list');S.cloud=true;S.vision=!!d.vision;const pending=S.local.filter(o=>S.pending.has(o.id));S.local=C.merge(C.merge(S.local,(d.observations||[]).filter(C.validate)),pending);if(pending.length){await api('save',{observations:pending});pending.forEach(o=>S.pending.delete(o.id));}persist();refreshStoreOptions();connection('Синхронизация подключена · '+(S.vision?'распознавание через Polza готово':'ключ Polza на сервере ещё не настроен'),!S.vision);render();}catch(e){S.cloud=false;S.vision=false;connection('Локальный режим · '+e.message,true);}updateUpload();}
+// A returning phone tab can keep its document alive for days.
+let refreshingPrices=false;
+async function refreshVisiblePrices(){
+ if(document.hidden||S.busy||refreshingPrices||!S.cloud)return;
+ refreshingPrices=true;
+ const before=new Map(S.local.map(o=>[o.id,o]));
+ try {
+  const data=await api('list');
+  const current=new Map(S.local.map(o=>[o.id,o]));
+  const updates=(data.observations||[]).filter(o=>C.validate(o)&&!S.pending.has(o.id)&&
+   before.get(o.id)===current.get(o.id)&&JSON.stringify(o)!==JSON.stringify(current.get(o.id)));
+  if(updates.length){S.local=C.merge(S.local,updates);persist();render();}
+ } catch { /* Retry when the tab becomes visible or the next interval fires. */ }
+ finally {refreshingPrices=false;}
+}
+document.addEventListener('visibilitychange',refreshVisiblePrices);
+window.addEventListener('pageshow',refreshVisiblePrices);
+window.addEventListener('online',()=>{if(S.cloud)refreshVisiblePrices();else sync();});
+setInterval(refreshVisiblePrices,60000);
 async function saveObservation(o){if(!C.validate(o))throw Error('Проверьте магазин, название, цену, фасовку и дату.');S.local=C.merge(S.local,[o]);S.pending.add(o.id);const localSaved=persist();if(S.cloud){try{await api('save',{observations:[o]});S.pending.delete(o.id);persist();}catch(e){connection('Цена сохранена на устройстве, синхронизация не завершена: '+e.message,true);}}else if(!localSaved)throw Error('Хранилище браузера недоступно: запись пока в памяти. Скачайте JSON.');render();}
 function statusLabel(o){const labels={fresh:'Свежая',stale:'Старая цена',expired:'Акция завершена',undated:'Дата не уточнена',future:'Дата в будущем'};return labels[C.state(o)]||'';}
 function offerHTML(o,g){if(!o)return '<span class="muted">Нет цены</span>';const v=C.unitPrice(o),date=o.observedOn?o.observedOn.split('-').reverse().join('.'):'Дата не уточнена';return cashbackLines(o,g)+'<span class="sub">'+esc(packLabel(o))+(v!==null?' · '+money(v)+'/'+esc(o.unit):'')+'<br>'+esc(date)+' · '+statusLabel(o)+(o.conditions?' · есть условия':'')+'</span>';}
@@ -83,7 +102,10 @@ function catalogAddButton(g){
  return workspaceState.ready?'<button data-add-purchase="'+esc(g.key)+'">В список покупок</button>':'';
 }
 function productHTML(g){
- const current=Object.values(g.byStore).filter(o=>o&&Number(o.price)>0),low=current.length?Math.min(...current.map(o=>Number(o.price))):null;const fresh=current.some(o=>C.state(o)==='fresh');
+ const selected=$('storeView').value;
+ const offers=(selected?[g.byStore[selected]]:Object.values(g.byStore)).filter(o=>o&&Number(o.price)>0);
+ const freshOffers=offers.filter(o=>C.state(o)==='fresh'),fresh=freshOffers.length>0;
+ const current=fresh?freshOffers:offers,low=current.length?Math.min(...current.map(o=>Number(o.price))):null;
  return '<div class="productrow">'+(S.manage?'<label class="pick"><input type="checkbox" data-select="'+esc(g.key)+'" '+(S.selected.has(g.key)?'checked':'')+' aria-label="Выбрать '+esc(g.title)+'"></label>':'')+'<details class="product" data-product="'+esc(g.key)+'"><summary>'+thumb(g)+'<span class="producttitle"><b>'+esc(g.title)+'</b><small>'+(g.winners.length>1?'Одинаковая цена: '+g.winners.map(o=>esc(o.store)).join(', '):g.best?'Выгоднее: '+esc(g.best.store):'Цены по магазинам')+'</small></span><span class="pricehint">'+(low!==null?'от '+money(low):'Нет цены')+'<small>'+ (current.some(weighed)?'за '+esc(g.unit):'за упаковку')+' · '+(fresh?'есть свежая':'история')+'</small></span></summary><div class="productbody"><div class="offers">'+productStores([g]).map(store=>'<div class="offer store-offer"><b>'+esc(store)+'</b><div>'+offerHTML(g.byStore[store],g)+'</div></div>').join('')+'</div><div class="actions">'+catalogAddButton(g)+'<button data-new-price="'+esc(g.key)+'">＋ Задать цену вручную</button></div><details class="history"><summary>История и условия · '+g.all.length+'</summary>'+g.all.map(o=>'<div class="historyline"><b>'+esc(o.store)+' · '+(o.price?money(o.price):'Нет цены')+' / '+esc(o.quantity??'?')+' '+esc(o.unit)+'</b><span>'+esc(o.name)+' · '+esc(o.observedOn||'Дата неизвестна')+'</span><span>'+esc(o.conditions||'')+'</span><span>'+esc(o.sourceNote||'')+'</span><div class="actions"><button data-edit="'+esc(o.id)+'">Обновить цену</button>'+(o.photoId?'<button data-photo="'+esc(o.photoId)+'">Фото</button>':'')+(o.sourceKind!=='seed'?'<button data-delete="'+esc(o.id)+'">Скрыть запись</button>':'')+'</div></div>').join('')+'</details></div></details></div>';
 }
 function render(){const all=rows().filter(o=>!o.deleted),comparisonGroups=C.groups(all);

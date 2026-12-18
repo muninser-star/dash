@@ -22,6 +22,7 @@ function validate(o){if(!o||typeof o!=='object'||typeof o.store!=='string'||!o.s
 function confirmedProductTitle(o){
  const n=norm(o.productKey||o.name).replace(/\s*·\s*(кг|л|шт)$/u,'').replace(/\s+\d+(?:[.,]\d+)?\s*(?:кг|г)\s*$/u,'').trim();
  // These aliases were explicitly confirmed as duplicates by the owner.
+ if(o.unit==='кг' && /^мандарины? с (?:листом|листочком|листочками|листьями)$/.test(n))return 'Мандарины с листочками';
  if(/^бананы? (?:на )?вес$/.test(n))return 'Бананы';
  if(/^творог село зеленое (?:5%|обезжиренный 0[.,]5%)$/.test(n))return 'Творог Село Зелёное';
  if(/^бедро цб (?:петелинка|петелино охл[.]?)$/.test(n))return 'Бедро цыплёнка Петелинка';
