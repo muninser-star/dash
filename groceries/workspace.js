@@ -10,10 +10,14 @@ function storeNames() {
  return [...new Set([...C.STORES, ...workspaceState.stores.map(store => store.name), ...rows().map(row => row.store)])];
 }
 
-function storeOptions(selected, useId, empty) {
+function productStores(products) {
+ return storeNames().filter(store => C.storeApplies(store, null) || products.some(product => C.storeApplies(store, product)));
+}
+
+function storeOptions(selected, useId, empty, product) {
  const names = useId ? workspaceState.stores.map(store => [store.id, store.name]) : storeNames().map(name => [name, name]);
  return (empty ? '<option value="">' + esc(empty) + '</option>' : '') +
-  names.map(([value, label]) => '<option value="' + esc(value) + '"' + (value === selected ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
+  names.filter(([, label]) => product === undefined || C.storeApplies(label, product)).map(([value, label]) => '<option value="' + esc(value) + '"' + (value === selected ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
 }
 
 const familyMenuShopping = 'https://www.opalinskiy.ru/menu/#shop';
@@ -24,7 +28,7 @@ menuShopStore?.addEventListener('change', () => { if (menuShopLink) menuShopLink
 
 function refreshStoreOptions() {
  if (menuShopStore && menuShopLink) {
-  menuShopStore.innerHTML = storeOptions(menuShopStore.value, true, 'Все магазины');
+  menuShopStore.innerHTML = storeOptions(menuShopStore.value, true, 'Все магазины', null);
   menuShopLink.href = familyMenuForStore(menuShopStore.value);
  }
  for (const [id, empty] of [['uploadStore', ''], ['storeView', 'Все магазины']]) {
@@ -32,7 +36,7 @@ function refreshStoreOptions() {
   input.innerHTML = storeOptions(input.value, false, empty);
  }
  const purchaseStore = $('purchaseForm').elements.store;
- purchaseStore.innerHTML = storeOptions(purchaseStore.value, true, 'Пока без магазина');
+ purchaseStore.innerHTML = storeOptions(purchaseStore.value, true, 'Пока без магазина', {title: $('purchaseForm').elements.title.value});
  $('shopNames').innerHTML = workspaceState.stores.map(store => '<li>' + esc(store.name) + '</li>').join('');
  $('shopCount').textContent = workspaceState.stores.length ? '· ' + workspaceState.stores.length : '';
 }
@@ -78,7 +82,7 @@ function purchaseHTML(entry, priced) {
  return '<li class="workspace-entry" data-entry="' + esc(entry.id) + '">' +
   '<div class="entry-main"><strong>' + esc(entry.title) + '</strong>' + (entry.completed || !entry.store_id ? '' : pricing) + '</div>' +
   '<div class="entry-actions"><label class="entry-store"><span>Магазин</span><select data-entry-store>' +
-    storeOptions(entry.store_id, true, 'Пока без магазина') + '</select></label>' +
+    storeOptions(entry.store_id, true, 'Пока без магазина', entry) + '</select></label>' +
    '<button type="button" data-entry-action="toggle">' + (entry.completed ? 'Вернуть в список' : 'Куплено') + '</button>' +
    '<button type="button" class="quiet" data-entry-action="delete">Удалить</button></div></li>';
 }
@@ -118,8 +122,9 @@ function renderPurchases(groups) {
  const shops = new Map();
  const prices = new Map();
  for (const entry of active) {
-  if (!shops.has(entry.store_id)) shops.set(entry.store_id, []);
-  shops.get(entry.store_id).push(entry);
+  const storeId = C.storeApplies(entry.store_id, entry) ? entry.store_id : null;
+  if (!shops.has(storeId)) shops.set(storeId, []);
+  shops.get(storeId).push(entry);
   prices.set(entry.id, purchaseObservation(entry, groups));
  }
  const markup = [...shops].map(([storeId, items]) => {
@@ -278,6 +283,11 @@ $('storeForm').onsubmit = event => {
  });
 };
 
+function refreshPurchaseStores() {
+ const {title, store} = $('purchaseForm').elements;
+ store.innerHTML = storeOptions(store.value, true, 'Пока без магазина', {title: title.value});
+}
+$('purchaseForm').elements.title.addEventListener('input', refreshPurchaseStores);
 $('purchaseForm').onsubmit = event => {
  event.preventDefault();
  const form = event.currentTarget;
@@ -289,6 +299,7 @@ $('purchaseForm').onsubmit = event => {
   delete form.dataset.pendingTitle;
   delete form.dataset.pendingId;
   form.reset();
+  refreshPurchaseStores();
   form.elements.title.focus();
  });
 };

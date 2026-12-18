@@ -5,6 +5,16 @@ const CATEGORIES=['Овощи','Фрукты','Молоко','Йогурты','�
 function compareCategories(a,b){const ai=CATEGORIES.indexOf(a),bi=CATEGORIES.indexOf(b);return (ai<0?CATEGORIES.length:ai)-(bi<0?CATEGORIES.length:bi)||a.localeCompare(b,'ru');}
 const norm=s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ').trim();
 const day=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(new Date());
+function storeApplies(store, product) {
+ if (!/^(?:четыре|4)[ -]*лапы$|^four-paws$/.test(norm(store))) return true;
+ const name = norm([product?.name, product?.title, product?.productKey, product?.product_key].filter(Boolean).join(' '));
+ if (/собак|щенк/.test(name)) return false;
+ const cat = /кошач|кошк|кошек|кота(?:м|ми)?(?:$|[^а-я])|котов|котят|котен/.test(name);
+ const food = /корм|пауч|консерв|паштет|лакомств|еда|питание/.test(name);
+ const litter = /наполнител|лоток|лотк|туалет/.test(name);
+ return (cat && (food || litter)) || /шеба|sheba|whiskas|вискас/.test(name) ||
+  (/наполнител/.test(name) && /комкующ|силикагел|для лотка/.test(name));
+}
 function unitPrice(o){return Number(o.price)>0&&Number(o.quantity)>0?Number(o.price)/Number(o.quantity):null;}
 function state(o,today=day(),days=14){if(o.deleted)return 'deleted';if(o.validUntil&&o.validUntil<today)return 'expired';if(!o.observedOn)return 'undated';const age=(Date.parse(today)-Date.parse(o.observedOn))/864e5;return age<0?'future':age>days?'stale':'fresh';}
 function validate(o){if(!o||typeof o!=='object'||typeof o.store!=='string'||!o.store.trim()||o.store.length>80||/[\p{Cc}\p{Cf}]/u.test(o.store))return false;return typeof o.id==='string'&&o.id.length<150&&typeof o.name==='string'&&o.name.length>0&&o.name.length<400&&typeof o.productKey==='string'&&o.productKey.length<400&&['кг','л','шт'].includes(o.unit)&&(o.price===null||Number.isFinite(o.price)&&o.price>0&&o.price<1e7)&&(o.quantity===null||Number.isFinite(o.quantity)&&o.quantity>0&&o.quantity<1e5)&&(!o.observedOn||/^\d{4}-\d{2}-\d{2}$/.test(o.observedOn))&&(!o.validUntil||/^\d{4}-\d{2}-\d{2}$/.test(o.validUntil));}
@@ -72,7 +82,7 @@ function category(o){
 function cheapest(offers){if(offers.length<2)return [];const min=Math.min(...offers.map(unitPrice));return offers.filter(o=>Math.abs(unitPrice(o)-min)<0.005);}
 const newerObservation=(a,b)=>(b.observedOn||'').localeCompare(a.observedOn||'')||(b.createdAt||'').localeCompare(a.createdAt||'');
 function groups(rows,opts={}){
- const map=new Map();for(const o of rows){if(o.deleted)continue;const k=productIdentity(o);if(!map.has(k))map.set(k,{key:k,title:confirmedProductTitle(o)||o.productKey.replace(/ · (кг|л|шт)$/,''),category:category(o),unit:o.unit,all:[],byStore:Object.create(null)});map.get(k).all.push(o);}
+ const map=new Map();for(const o of rows){if(o.deleted||!storeApplies(o.store,o))continue;const k=productIdentity(o);if(!map.has(k))map.set(k,{key:k,title:confirmedProductTitle(o)||o.productKey.replace(/ · (кг|л|шт)$/,''),category:category(o),unit:o.unit,all:[],byStore:Object.create(null)});map.get(k).all.push(o);}
  return [...map.values()].map(g=>{for(const store of new Set([...STORES,...g.all.map(o=>o.store)])){const arr=g.all.filter(o=>o.store===store).sort(newerObservation);g.byStore[store]=arr[0]||null;}
  const eligible=Object.values(g.byStore).filter(o=>o&&unitPrice(o)!==null&&state(o,opts.today)==='fresh'&&!o.conditionsUnclear);
  const historical=Object.values(g.byStore).filter(o=>o&&unitPrice(o)!==null&&['fresh','stale'].includes(state(o,opts.today))&&!o.conditionsUnclear);
@@ -137,5 +147,5 @@ function purchasePrice(observation,today=day()){
 
 function isWeighed(o){return /на вес|подл[.] вес|весов|(?:^|[^\p{L}])вес(?:$|[^\p{L}])/iu.test(o.name||'');}
 
-const api={cashbackFor,purchasePrice,isWeighed,STORES,CATEGORIES,compareCategories,norm,day,unitPrice,state,validate,productName,productIdentity,category,groups,catalogGroups,shoppingPlan,merge};if(typeof module==='object'&&module.exports)module.exports=api;else root.GroceryCore=api;
+const api={storeApplies,cashbackFor,purchasePrice,isWeighed,STORES,CATEGORIES,compareCategories,norm,day,unitPrice,state,validate,productName,productIdentity,category,groups,catalogGroups,shoppingPlan,merge};if(typeof module==='object'&&module.exports)module.exports=api;else root.GroceryCore=api;
 })(typeof window==='undefined'?globalThis:window);
