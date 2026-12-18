@@ -44,6 +44,7 @@ function productIdentity(o){return productName(o).split(' ').sort().join(' ')+'|
 function category(o){
  const n=norm((o.productKey||o.title||'')+' '+(o.name||'')),raw=norm(o.shoppingGroup||o.category);
  if(/(?:^|\s)(?:корм|корма)(?:$|\s)|(?:кошач|кошек|кошк|котят|туалет).*(?:корм|наполнитель|лоток)|наполнитель.*(?:туалет|кош|лоток)/u.test(n))return 'Для животных';
+ if(/коктейль молочный|молочный коктейль|коктейль чудо/.test(n))return 'Молочные продукты';
  // Dairy desserts belong with yogurts; fruit names here describe the flavor.
  if(/туалетн.*бумаг|бумаг.*туалетн|бумажн.*полотен|салфетк|зубн.*паст|зубн.*щет|шампун|мыло|гель.*душ|дезодорант|прокладк|тампон|подгуз|бритв|ватн.*(?:диск|палоч)|гигиен/.test(n))return 'Гигиена';
  if(/панн?а[\s–—-]*котт?а|panna[\s-]*cotta/.test(n))return 'Йогурты';
