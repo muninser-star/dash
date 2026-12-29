@@ -56,28 +56,73 @@ function gate(reason = '') {
   $('gate').hidden = false;
   message('gate-message', reason);
 }
+const weekCacheName = 'school.weeks.v1';
+const freshFor = 5 * 60 * 1000;
+
+async function cacheOwner(code) {
+  try {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code));
+    return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+  } catch { return null; }
+}
+function readWeeks(owner) {
+  try {
+    const cache = JSON.parse(localStorage.getItem(weekCacheName));
+    if (owner && cache?.owner === owner && Array.isArray(cache.weeks)) return cache.weeks;
+  } catch {}
+  return [];
+}
+function clearWeeks() {
+  try { localStorage.removeItem(weekCacheName); } catch {}
+}
+function saveWeek(owner, week, data) {
+  if (!owner) return;
+  const weeks = [{ week, at: Date.now(), data }, ...readWeeks(owner).filter(entry => entry?.week !== week)].slice(0, 8);
+  try { localStorage.setItem(weekCacheName, JSON.stringify({ owner, weeks })); } catch {}
+}
+function showWeek(result, notice) {
+  state.rows = result.events;
+  state.bells = result.bells;
+  state.closures = new Map((result.closures || []).map(day => [day.date, day]));
+  state.routes = new Map((result.routes || []).map(route => [route.id, route]));
+  state.available = true;
+  $('gate').hidden = $('loading').hidden = true;
+  $('calendar').hidden = $('header-actions').hidden = false;
+  render();
+  message('notice', notice);
+}
 async function load(success = '') {
   const request = ++state.request;
   if (!key) return gate();
-  $('loading').hidden = false;
+  const week = state.week;
+  const owner = await cacheOwner(key);
+  if (request !== state.request) return;
+  const cached = readWeeks(owner).find(entry => entry?.week === week);
+  let displayed = false;
+  if (cached) {
+    try {
+      showWeek(cached.data, success);
+      displayed = true;
+      remember(key);
+      const age = Date.now() - cached.at;
+      if (age >= 0 && age < freshFor) return;
+    } catch { clearWeeks(); }
+  }
+  $('loading').hidden = !$('calendar').hidden;
   $('loading').textContent = 'Открываю календарь…';
-  if (!$('calendar').hidden) $('loading').hidden = true;
   try {
-    const result = await api('list', { from: state.week, to: addDays(state.week, 6) });
+    const result = await api('list', { from: week, to: addDays(week, 6) });
     if (request !== state.request) return;
     remember(key);
-    state.rows = result.events;
-    state.bells = result.bells;
-    state.closures = new Map((result.closures || []).map(day => [day.date, day]));
-    state.routes = new Map((result.routes || []).map(route => [route.id, route]));
-    state.available = true;
-    $('gate').hidden = $('loading').hidden = true;
-    $('calendar').hidden = $('header-actions').hidden = false;
-    render();
-    message('notice', success);
+    showWeek(result, success);
+    saveWeek(owner, week, result);
   } catch (error) {
     if (request !== state.request) return;
-    if (error.message === 'forbidden') { key = null; remember(null); gate(describeError(error)); return; }
+    if (error.message === 'forbidden') { clearWeeks(); key = null; remember(null); gate(describeError(error)); return; }
+    if (displayed) {
+      message('notice', 'Не удалось обновить расписание. Показана сохранённая копия.');
+      return;
+    }
     state.rows = [];
     state.closures.clear();
     state.available = false;
@@ -454,6 +499,7 @@ async function editAction(action) {
     buttons.forEach(button => { button.disabled = true; });
     message('edit-message', '');
     await api(action, payload);
+    clearWeeks();
     $('edit').close();
     if (payload.event && !row && payload.event.date !== state.day) {
       state.day = payload.event.date;
@@ -463,7 +509,7 @@ async function editAction(action) {
     await load(action === 'delete' ? 'Событие удалено.' : action === 'skip' ? 'Этот день пропущен.' : 'Событие сохранено.');
   } catch (error) {
     message('edit-message', describeError(error));
-    if (error.message === 'conflict') load();
+    if (error.message === 'conflict') { clearWeeks(); load(); }
   } finally { buttons.forEach(button => { button.disabled = false; }); }
 }
 form.onsubmit = event => { event.preventDefault(); editAction(state.editing ? 'update' : 'create'); };
@@ -587,6 +633,7 @@ preview.onsubmit = async event => {
     controls.forEach(button => { button.disabled = true; });
     message(status, 'Записываю…');
     await api(kind === 'bells' ? 'bells' : 'import', { [kind]: values });
+    clearWeeks();
     // Keep the other review section and its edits if the import contained both kinds.
     rows.forEach(row => { row.hidden = true; row.querySelector('[data-include]').checked = false; });
     draft[kind] = [];
