@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src https://cuhplpukqhdfutcymtmv.supabase.co; base-uri 'none'; form-action 'none'">
+<title>Вход в семейное древо</title></head>
+<body><script>
+'use strict';
+const family='https://family.opalinskiy.ru';
+const api="https://cuhplpukqhdfutcymtmv.supabase.co/functions/v1/family-view";
+if(location.origin==='https://dash.opalinskiy.ru'&&parent!==window&&parent===top){
+ window.addEventListener('message',async event=>{
+  if(event.origin!==family||event.source!==parent||event.ports.length!==1)return;
+  const mode=event.data,reply=event.ports[0];
+  if(!['archive-meta','archive-link'].includes(mode))return;
+  try{
+   const code=localStorage.getItem('dash_key');
+   if(!code){reply.postMessage({error:'login'});return}
+   const r=await fetch(api+(mode==='archive-link'?'/download':''),{method:'POST',
+    headers:{'x-mk-key':code},cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(35000)});
+   const result=await r.json();
+   if(!r.ok){reply.postMessage({error:r.status===403?'forbidden':result.error||'unavailable'});return}
+   if(mode==='archive-link'){reply.postMessage({version:result.version,href:result.href});return}
+   // Only the archive-specific, non-exportable cache key is shared with the viewer.
+   const bytes=s=>new TextEncoder().encode(s);
+   const input=await crypto.subtle.importKey('raw',bytes(code),'HKDF',false,['deriveKey']);
+   const key=await crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:bytes(result.version),info:bytes('family.opalinskiy.ru/zip-cache/v1')},input,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+   reply.postMessage({version:result.version,size:result.size,key})
+  }catch{reply.postMessage({error:'unavailable'})}
+  finally{reply.close()}
+ });
+ parent.postMessage('family-access-ready',family)
+}
+</script></body></html>
