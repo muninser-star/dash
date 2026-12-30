@@ -21,6 +21,12 @@
     "ic": "card"
   },
   {
+    "title": "Семейное древо",
+    "caption": "Открыть на этом устройстве",
+    "url": "family/",
+    "ic": "family"
+  },
+  {
     "title": "Инструменты",
     "caption": "Всё под рукой",
     "url": "https://muninser-star.github.io/tools-catalog/",
