@@ -16,7 +16,7 @@ p{max-width:470px;margin:12px auto;color:#625b50;text-wrap:pretty}
 button,a{font:inherit;cursor:pointer;color:#703d2c;text-underline-offset:4px}
 button{border:1px solid #c7b9a5;border-radius:10px;padding:10px 15px;background:#fffcf6}
 button:hover,a:hover{filter:brightness(.88)}:focus-visible{outline:3px solid #497aa0;outline-offset:3px}
-#folder{background:#703d2c;color:white;border-color:#703d2c;font-weight:600}
+#zip{background:#703d2c;color:white;border-color:#703d2c;font-weight:600}
 .actions{display:flex;justify-content:center;flex-wrap:wrap;gap:10px;margin:25px auto 18px}
 label,footer{font-size:14px;color:#625b50}input{accent-color:#703d2c}
 footer{border-top:1px solid #dbcfbb;padding:18px 0;margin-top:30px}
@@ -38,11 +38,13 @@ strong{flex:1;min-width:110px;overflow-wrap:anywhere}
 <main>
 <svg id="fan" viewBox="-206 -206 412 208" aria-hidden="true"></svg>
 <h1>Семейное древо</h1>
-<p>Выберите на компьютере папку «Генеалогия», чтобы открыть древо вместе с заметками и сканами. Для просмотра одного древа достаточно файла <b>family-fan.html</b>.</p>
+<p>Скачайте ZIP из <a href="https://disk.yandex.ru/client/disk/Семейное%20древо" target="_blank" rel="noopener noreferrer">своей папки на Яндекс Диске</a> и откройте его здесь без распаковки. Подойдут и папка с документами, и отдельный файл <b>family-fan.html</b>.</p>
 <div class="actions">
+<button id="zip">Открыть ZIP</button>
 <button id="folder">Открыть папку</button>
 <button id="single">Выбрать HTML-файл</button>
 </div>
+<input id="archive" type="file" accept=".zip,application/zip" hidden>
 <input id="directory" type="file" webkitdirectory multiple hidden>
 <input id="file" type="file" accept=".html" hidden>
 <label><input id="maps" type="checkbox"> Разрешить загрузку онлайн-карт</label>
@@ -92,6 +94,52 @@ async function openTree(file,lookup){
  $('main').hidden=true;$('#viewer').hidden=false;
  frame.srcdoc=source.replace(/(<button\b[^>]*)\sautofocus\b/i,(_,tag)=>tag).replace(/<head>/i,()=>'<head>'+offline+'<meta name="referrer" content="no-referrer">'+bridge);
 }
+async function zipLookup(file){
+ // Read the ZIP directory once. Decompress only the file requested by the viewer.
+ const read=async (start,size)=>{
+  if(start<0||start+size>file.size)throw Error();
+  return new DataView(await file.slice(start,start+size).arrayBuffer())
+ };
+ const end=await read(file.size-22,22);
+ if(end.getUint32(0,true)!==0x06054b50||end.getUint32(4,true)!==0)throw Error();
+ const length=end.getUint32(12,true),offset=end.getUint32(16,true);
+ if(length>8*1024*1024||offset+length!==file.size-22)throw Error();
+ const view=await read(offset,length),entries=new Map(),decode=new TextDecoder('utf-8',{fatal:true});
+ for(let i=0,pos=0;i<end.getUint16(10,true);i++){
+  if(view.getUint32(pos,true)!==0x02014b50||view.getUint16(pos+8,true)&1)throw Error();
+  const len=view.getUint16(pos+28,true);
+  const name=decode.decode(new Uint8Array(view.buffer,pos+46,len)).normalize('NFC');
+  if(entries.has(name))throw Error();
+  entries.set(name,{at:view.getUint32(pos+42,true),packed:view.getUint32(pos+20,true),size:view.getUint32(pos+24,true),method:view.getUint16(pos+10,true)});
+  pos+=46+len+view.getUint16(pos+30,true)+view.getUint16(pos+32,true)
+ }
+ const types={png:'image/png',svg:'image/svg+xml',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',pdf:'application/pdf',md:'text/plain'};
+ return async name=>{
+  const {at,packed,size,method}=entries.get(name);
+  if(size>128*1024*1024||![0,8].includes(method))throw Error();
+  const header=await read(at,30);
+  const start=at+30+header.getUint16(26,true)+header.getUint16(28,true);
+  if(header.getUint32(0,true)!==0x04034b50||start+packed>offset)throw Error();
+  let stream=file.slice(start,start+packed).stream();
+  if(method===8)stream=stream.pipeThrough(new DecompressionStream('deflate-raw'));
+  let count=0;
+  const limited=stream.pipeThrough(new TransformStream({transform(chunk,controller){
+   count+=chunk.byteLength;if(count>size)throw Error();controller.enqueue(chunk)
+  }}));
+  const blob=await new Response(limited).blob();
+  if(blob.size!==size)throw Error();
+  return new File([blob],name.split('/').pop(),{type:types[name.split('.').pop().toLowerCase()]||'application/octet-stream'})
+ }
+}
+$('#zip').onclick=()=>$('#archive').click();
+$('#archive').onchange=async e=>{
+ const file=e.target.files[0];e.target.value='';if(!file)return;
+ statusLine.textContent='Читаю архив…';
+ try{
+  const lookup=await zipLookup(file);
+  await openTree(await lookup('family-fan.html'),lookup)
+ }catch{statusLine.textContent='Не удалось открыть ZIP. Выберите исходный архив или распакуйте его и откройте папку.'}
+};
 function report(e){statusLine.textContent=e.name==='AbortError'?'':'Выберите папку, где лежит family-fan.html, или сам файл древа.'}
 $('#folder').onclick=async()=>{
  if(!window.showDirectoryPicker){$('#directory').click();return}
