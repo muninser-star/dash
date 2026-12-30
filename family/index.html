@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; font-src data: blob:; img-src data: blob: https://tiles.openfreemap.org; connect-src blob: data: https://tiles.openfreemap.org; worker-src blob:; frame-src 'self' https://yandex.ru https://www.openstreetmap.org; form-action 'none'; base-uri 'none'">
+<title>Семейное древо</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#292920;background:#f7f3eb;font:16px/1.5 system-ui,sans-serif}
+main{width:min(92%,660px);margin:auto;text-align:center;padding:clamp(28px,8vh,84px) 0}
+#fan{width:min(85%,410px);display:block;margin:auto}
+h1{font:normal clamp(37px,7vw,62px)/1.07 Georgia,serif;letter-spacing:-.04em;margin:23px 0 15px}
+p{max-width:470px;margin:12px auto;color:#625b50;text-wrap:pretty}
+button,a{font:inherit;cursor:pointer;color:#703d2c;text-underline-offset:4px}
+button{border:1px solid #c7b9a5;border-radius:10px;padding:10px 15px;background:#fffcf6}
+button:hover,a:hover{filter:brightness(.88)}:focus-visible{outline:3px solid #497aa0;outline-offset:3px}
+#folder{background:#703d2c;color:white;border-color:#703d2c;font-weight:600}
+.actions{display:flex;justify-content:center;flex-wrap:wrap;gap:10px;margin:25px auto 18px}
+label,footer{font-size:14px;color:#625b50}input{accent-color:#703d2c}
+footer{border-top:1px solid #dbcfbb;padding:18px 0;margin-top:30px}
+#bar,dialog header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 12px;border-bottom:1px solid #d6cab7;font-size:14px}
+#bar button,header button{padding:5px 12px}
+#viewer{height:100vh;height:100dvh;display:flex;flex-direction:column}
+iframe{flex:1;min-height:0;width:100%;border:0}
+[hidden]{display:none!important}
+dialog{background:#fffcf6;color:inherit;width:min(940px,96%);border:1px solid #d6cab7;border-radius:14px;padding:0;max-height:92dvh}
+dialog::backdrop{background:#2c241e99}
+dialog header{position:sticky;top:0;background:#fffcf6;flex-wrap:wrap}
+strong{flex:1;min-width:110px;overflow-wrap:anywhere}
+#preview{max-height:70vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:18px}
+#preview img{display:block;max-width:100%;margin:auto}
+#status{color:#8e391b}
+</style>
+</head>
+<body>
+<main>
+<svg id="fan" viewBox="-206 -206 412 208" aria-hidden="true"></svg>
+<h1>Семейное древо</h1>
+<p>Выберите на компьютере папку «Генеалогия», чтобы открыть древо вместе с заметками и сканами. Для просмотра одного древа достаточно файла <b>family-fan.html</b>.</p>
+<div class="actions">
+<button id="folder">Открыть папку</button>
+<button id="single">Выбрать HTML-файл</button>
+</div>
+<input id="directory" type="file" webkitdirectory multiple hidden>
+<input id="file" type="file" accept=".html" hidden>
+<label><input id="maps" type="checkbox"> Разрешить загрузку онлайн-карт</label>
+<p id="status" role="status"></p>
+<footer>Файлы открываются на этом устройстве. Сервер не получает их копий.<p><a href="https://dash.opalinskiy.ru/">Вернуться на дашборд</a></p></footer>
+</main>
+<section id="viewer" hidden>
+<div id="bar"><span id="mode"></span><button id="leave">Закрыть древо</button></div>
+<iframe title="Семейное древо" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads" referrerpolicy="no-referrer"></iframe>
+</section>
+<dialog><header><strong></strong><a id="save" hidden>Скачать</a><button id="close">Закрыть</button></header><div id="preview"></div></dialog>
+<script>
+'use strict';
+const $=q=>document.querySelector(q),frame=$('iframe'),dialog=$('dialog'),statusLine=$('#status');
+const polar=(r,a)=>[-r*Math.cos(a),-r*Math.sin(a)].join(' ');
+for(let j=0;j<6;j++){
+ const n=2**j,R=48+31*j,r=j?R-31:0;
+ for(let i=0;i<n;i++){
+  const a=i*Math.PI/n,b=(i+1)*Math.PI/n;
+  const path=document.createElementNS('http://www.w3.org/2000/svg','path');
+  path.setAttribute('d','M'+polar(R,a)+' A'+R+' '+R+' 0 0 1 '+polar(R,b)+' L'+polar(r,b)+(r?' A'+r+' '+r+' 0 0 0 '+polar(r,a):'')+' Z');
+  path.setAttribute('fill',j?['#ae5c42','#a67b30','#428672','#547fa5'][Math.floor(i*4/n)]:'#38392e');
+  path.setAttribute('fill-opacity',j?1.02-j*.125:1);
+  path.setAttribute('stroke','#f7f3eb');path.setAttribute('stroke-width',3);$('#fan').append(path);
+ }
+}
+let findFile=null,objectURL=null;
+function resetURL(){if(objectURL)URL.revokeObjectURL(objectURL);objectURL=null;$('#save').hidden=true;$('#save').removeAttribute('href');$('#preview').replaceChildren()}
+$('#close').onclick=()=>dialog.close();dialog.onclose=resetURL;
+$('#leave').onclick=()=>location.reload();
+async function openTree(file,lookup){
+ statusLine.textContent='Открываю древо…';
+ const source=await file.text();
+ if(!source.includes('id="family-graph-data"')||!source.includes('id="family-data"'))throw Error();
+ const offline=$('#maps').checked?'':'<meta http-equiv="Content-Security-Policy" content="connect-src data: blob:; img-src data: blob:; frame-src data: blob:">';
+ const bridge=`<script>
+ document.addEventListener('click',event=>{
+  const link=event.target.closest('a'),raw=link?.getAttribute('href');
+  if(!raw||raw.startsWith('#'))return;
+  if(/^https?:/i.test(raw)){link.rel='noopener noreferrer';link.target='_blank';return}
+  event.preventDefault();event.stopImmediatePropagation();
+  if(raw.startsWith('./'))parent.postMessage({local:raw},'*')
+ },true);
+ <\/script>`;
+ findFile=lookup;
+ $('#mode').textContent=lookup?'Локальный архив':'Только древо';
+ $('main').hidden=true;$('#viewer').hidden=false;
+ frame.srcdoc=source.replace(/(<button\b[^>]*)\sautofocus\b/i,(_,tag)=>tag).replace(/<head>/i,()=>'<head>'+offline+'<meta name="referrer" content="no-referrer">'+bridge);
+}
+function report(e){statusLine.textContent=e.name==='AbortError'?'':'Выберите папку, где лежит family-fan.html, или сам файл древа.'}
+$('#folder').onclick=async()=>{
+ if(!window.showDirectoryPicker){$('#directory').click();return}
+ try{
+  const root=await showDirectoryPicker({mode:'read'});
+  const lookup=async name=>{
+   let dir=root,parts=name.split('/');
+   async function entry(label,kind){
+    try{return await dir[kind](label)}catch(e){if(e.name!=='NotFoundError')throw e;return dir[kind](label.normalize('NFD'))}
+   }
+   while(parts.length>1)dir=await entry(parts.shift(),'getDirectoryHandle');
+   return (await entry(parts[0],'getFileHandle')).getFile();
+  };
+  await openTree(await lookup('family-fan.html'),lookup)
+ }catch(e){report(e)}
+};
+$('#directory').onchange=async e=>{
+ const files=new Map(Array.from(e.target.files,f=>[f.webkitRelativePath.split('/').slice(1).join('/').normalize('NFC'),f]));
+ try{await openTree(files.get('family-fan.html'),name=>files.get(name))}catch(e){report(e)}
+ e.target.value=''
+};
+$('#single').onclick=()=>$('#file').click();
+$('#file').onchange=e=>{openTree(e.target.files[0],null).catch(report);e.target.value=''};
+window.addEventListener('message',async event=>{
+ if(event.source!==frame.contentWindow||typeof event.data?.local!=='string')return;
+ let name;
+ try{name=decodeURIComponent(event.data.local.split(/[?#]/)[0].slice(2)).normalize('NFC')}catch{return}
+ if(name.split('/').some(s=>!s||s.startsWith('.')||s.startsWith('_Toolkit')||s.includes('\\'))||!(/\.(md|ged|docx|pdf|svg|jpe?g|png|webp)$/i.test(name)))return;
+ resetURL();$('strong').textContent=name.split('/').pop();dialog.showModal();
+ const preview=$('#preview');
+ if(!findFile){preview.textContent='Для просмотра документов закройте древо и выберите «Открыть папку».';return}
+ try{
+  const file=await findFile(name);if(!file)throw Error();
+  if(!dialog.open)return;
+  objectURL=URL.createObjectURL(file);$('#save').href=objectURL;$('#save').download=file.name;$('#save').hidden=false;
+  if(/\.(md|ged)$/i.test(name))preview.textContent=await file.text();
+  else if(/\.(svg|jpe?g|png|webp)$/i.test(name)){let img=new Image();img.alt=file.name;img.src=objectURL;preview.append(img)}
+  else preview.textContent='Скачайте документ, чтобы открыть его в приложении на устройстве.'
+ }catch{preview.textContent='Документ не найден в выбранной папке. Проверьте расположение файла.'}
+});
+</script>
+</body></html>
