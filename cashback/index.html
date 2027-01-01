@@ -77,11 +77,27 @@ const SKIP_CATS = new Set(["Не кэшбэк", "Авто", "Дети", "ЖКУ 
 const S = { d: null, month: null, hist: [], busy: false };
 
 async function api(action, payload) {
-  const r = await fetch(`${SB_URL}/functions/v1/cashback`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SB_KEY, "x-mk-key": KEY || "" }, body: JSON.stringify({ action, ...(payload || {}) }) });
-  let j = {}; try { j = await r.json(); } catch {}
-  if (r.status === 403 || j.code === "forbidden") throw Object.assign(new Error("forbidden"), { forbidden: true });
-  if (j.status !== "ok") throw new Error(j.code || "error");
-  return j;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), action === "data" ? 12000 : 60000);
+  try {
+    const r = await fetch(`${SB_URL}/functions/v1/cashback`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SB_KEY, "x-mk-key": KEY || "" }, body: JSON.stringify({ action, ...(payload || {}) }), signal: controller.signal });
+    let j = {}; try { j = await r.json(); } catch (e) { if (controller.signal.aborted) throw e; }
+    if (r.status === 403 || j.code === "forbidden") throw Object.assign(new Error("forbidden"), { forbidden: true });
+    if (!r.ok || j.status !== "ok") throw Object.assign(new Error(j.code || "error"), { retryable: r.status >= 500 || r.status === 429 });
+    return j;
+  } catch (e) {
+    if (controller.signal.aborted) throw Object.assign(new Error("timeout"), { retryable: true });
+    if (e instanceof TypeError) throw Object.assign(new Error("network"), { retryable: true });
+    throw e;
+  } finally { clearTimeout(timeout); }
+}
+async function loadData() {
+  try { return await api("data"); }
+  catch (e) {
+    if (!e.retryable) throw e;
+    $("main").innerHTML = '<div class="card wide" role="status">Соединение с сервером задерживается. Повторяю запрос…</div>';
+    return await api("data");
+  }
 }
 
 const ICONS = { "Супермаркеты": "🛒", "Кафе и рестораны": "🍽️", "Аптеки": "💊", "Красота": "💅", "Городской транспорт": "🚇", "Такси": "🚕", "Каршеринг": "🚗", "Развлечения": "🎭", "Подарки и творчество": "🎁", "Книги и канцтовары": "📚", "Спорттовары": "👟", "Тренировки": "🏋️", "Цифровые товары": "🎮", "Одежда": "👕", "Маркетплейсы": "📦", "Связь": "📱", "Страхование": "🛡️", "Здоровье": "🩺", "Образование": "🎓", "Яндекс Лавка": "🛵", "Перекрёсток": "🛒", "Пятёрочка": "🛒", "Перекрёсток доставка": "🛵", "Дети": "🧸", "ЖКУ и дом": "🏠", "Авто": "🚘", "Прочее": "▫️" };
@@ -196,12 +212,15 @@ async function ask(q) {
 (async () => {
   if (!KEY) { $("main").innerHTML = `<div class="card wide">Откройте дашборд по ссылке с кодом, потом вернитесь сюда. <a href="../">На главную</a></div>`; return; }
   try {
-    S.d = await api("data");
+    S.d = await loadData();
     const ms = [...new Set(S.d.rules.map((r) => r.month))].sort();
     S.month = ms[ms.length - 1];
     render();
   } catch (e) {
-    $("main").innerHTML = `<div class="card wide">${e.forbidden ? "Код доступа не подошёл — откройте дашборд по ссылке с кодом." : "Данные не загрузились."} <button class="btn btn-secondary sm" onclick="location.reload()">Повторить</button></div>`;
+    const message = e.forbidden ? "Код доступа не подошёл — откройте дашборд по ссылке с кодом." :
+      e.message === "timeout" || e.message === "network" ? "Сервер не ответил. Проверьте подключение к интернету или попробуйте открыть страницу в обычном браузере." :
+      "Данные не загрузились. Попробуйте ещё раз.";
+    $("main").innerHTML = `<div class="card wide" role="alert">${message} <button class="btn btn-secondary sm" onclick="location.reload()">Повторить</button></div>`;
   }
 })();
 </script>
