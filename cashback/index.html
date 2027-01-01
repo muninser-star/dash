@@ -76,11 +76,13 @@ const monthName = (m) => MONTHS[+m.slice(5) - 1] + " " + m.slice(0, 4);
 const SKIP_CATS = new Set(["Не кэшбэк", "Авто", "Дети", "ЖКУ и дом", "Прочее", "Образование", "Здоровье"]);
 const S = { d: null, month: null, hist: [], busy: false };
 
-async function api(action, payload) {
+async function api(action, payload, compatible = false) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), action === "data" ? 12000 : 60000);
   try {
-    const r = await fetch(`${SB_URL}/functions/v1/cashback`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SB_KEY, "x-mk-key": KEY || "" }, body: JSON.stringify({ action, ...(payload || {}) }), signal: controller.signal });
+    const headers = compatible ? { "Content-Type": "text/plain;charset=UTF-8" } : { "Content-Type": "application/json", apikey: SB_KEY, "x-mk-key": KEY || "" };
+    const body = JSON.stringify(compatible ? { action, _access_code: KEY || "" } : { action, ...(payload || {}) });
+    const r = await fetch(`${SB_URL}/functions/v1/cashback`, { method: "POST", headers, body, signal: controller.signal, credentials: "omit", redirect: "error" });
     let j = {}; try { j = await r.json(); } catch (e) { if (controller.signal.aborted) throw e; }
     if (r.status === 403 || j.code === "forbidden") throw Object.assign(new Error("forbidden"), { forbidden: true });
     if (!r.ok || j.status !== "ok") throw Object.assign(new Error(j.code || "error"), { retryable: r.status >= 500 || r.status === 429 });
@@ -95,8 +97,8 @@ async function loadData() {
   try { return await api("data"); }
   catch (e) {
     if (!e.retryable) throw e;
-    $("main").innerHTML = '<div class="card wide" role="status">Соединение с сервером задерживается. Повторяю запрос…</div>';
-    return await api("data");
+    $("main").innerHTML = '<div class="card wide" role="status">Соединение задерживается. Пробую совместимый способ загрузки…</div>';
+    return await api("data", null, true);
   }
 }
 
