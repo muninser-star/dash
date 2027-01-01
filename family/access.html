@@ -13,14 +13,15 @@ if(location.origin==='https://dash.opalinskiy.ru'&&parent!==window&&parent===top
  window.addEventListener('message',async event=>{
   if(event.origin!==family||event.source!==parent||event.ports.length!==1)return;
   const mode=event.data,reply=event.ports[0];
-  if(!['archive-meta','archive-link'].includes(mode))return;
+  if(!['archive-meta','archive-link','pair','unpair'].includes(mode))return;
   try{
    const code=localStorage.getItem('dash_key');
    if(!code){reply.postMessage({error:'login'});return}
-   const r=await fetch(api+(mode==='archive-link'?'/download':''),{method:'POST',
+   const r=await fetch(api+(mode==='archive-link'?'/download':['pair','unpair'].includes(mode)?'/'+mode:''),{method:'POST',
     headers:{'x-mk-key':code},cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(35000)});
    const result=await r.json();
    if(!r.ok){reply.postMessage({error:r.status===403?'forbidden':result.error||'unavailable'});return}
+   if(['pair','unpair'].includes(mode)){reply.postMessage(result);return}
    if(mode==='archive-link'){reply.postMessage({version:result.version,href:result.href});return}
    // Only the archive-specific, non-exportable cache key is shared with the viewer.
    const bytes=s=>new TextEncoder().encode(s);
